@@ -4,7 +4,7 @@ import torch.nn as nn
 
 def make_hadamard(n: int) -> torch.Tensor:
     """Membuat matriks Sylvester-Hadamard ternormalisasi ukuran n x n (n harus pangkat 2)."""
-    H = torch.tensor(([1.0]))
+    H = torch.tensor([[1.0]])
     while H.shape[0] < n:
         H = torch.cat([torch.cat([H, H], dim=1), torch.cat([H, -H], dim=1)], dim=0)
     return H / math.sqrt(n)
@@ -23,7 +23,7 @@ class ConstrainedMixer(nn.Module):
         out = torch.matmul(out, self.H)  # H
         return out * self.lambda2  # Lambda_2
 
-    class QuantumHeadBank(nn.module):
+class QuantumHeadBank(nn.module):
         """
         Simulator Statevector 8-qubit di PyTorch CUDA untuk k heads secara paralel.
         Setiap head menerima d_h = 2 * n_q * L = 64 fitur.
@@ -56,6 +56,17 @@ class ConstrainedMixer(nn.Module):
             # Untuk contoh cepat ini, kita gunakan 16 observabel dasar (8 Z + 7 ZZ + 1 I)
             # lalu diproyeksikan (atau kamu bisa perluas ke 64 Pauli X/Y/Z penuh)
             self.n_meas = n_qubits + (n_qubits - 1) + 1 # 8 + 7 + 1 = 16
-            self.readout = nn.Parameter(0.1 * torch.randn(k_heads, self.dh, self.n_meas)) # [k, 16, 64]
+            self.readout = nn.Parameter(0.1 * torch.randn(k_heads, self.d_h, self.n_meas)) # [k, 16, 64]
 
+        def _apply_1q_gate(self, psi: torch.Tensor, q: int, u00, u01, u10, u11):
+                # psi: [N, k, 2^nq] -> reshape untuk mengisolasi qubit q
+                N, k, _  = psi.shape
+                psi = psi.view(N, k, 1 << (self.n_qubits -1 -q), 2, 1 << q) # [N, k, 2^(nq-1-q), 2, 2^q]
+                p0, p1 = psi[..., 0, :], psi[..., 1, :] # [N, k, 2^(nq-1-q), 2^q]
+                # Broadcast u: [N, k, 1, 1]
+                u00, u01 = u00.unsqueeze(-1).unsqueeze(-1), u01.unsqueeze(-1).unsqueeze(-1)
+                u10, u11 = u10.unsqueeze(-1).unsqueeze(-1), u11.unsqueeze(-1).unsqueeze(-1)
+                new_p0 = u00 * p0 + u01 * p1
+                new_p1 = u10 * p0 + u11 * p1
+                return torch.stack([new_p0, new_p1], dim=3).view(N, k, 1 << self.nq)
             
