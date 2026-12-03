@@ -31,9 +31,9 @@ class QuantumHeadBank(nn.module):
         def __init__(self, k_heads: int, n_qubits: int = 8, n_layers: int = 4, m_obs: int = 64):
             super().__init__()
             self.k = k_heads
-            self.n_qubits = n_qubits
+            self.nq = n_qubits
             self.L = n_layers
-            self.d_h = 2 * n_qubits * n_layers #64
+            self.dh = 2 * n_qubits * n_layers #64
             self.m = m_obs
 
             # Trainable affine encoding: a * x + b (inisialisasi sesuai Appendix A3.2)
@@ -56,17 +56,26 @@ class QuantumHeadBank(nn.module):
             # Untuk contoh cepat ini, kita gunakan 16 observabel dasar (8 Z + 7 ZZ + 1 I)
             # lalu diproyeksikan (atau kamu bisa perluas ke 64 Pauli X/Y/Z penuh)
             self.n_meas = n_qubits + (n_qubits - 1) + 1 # 8 + 7 + 1 = 16
-            self.readout = nn.Parameter(0.1 * torch.randn(k_heads, self.d_h, self.n_meas)) # [k, 16, 64]
+            self.readout = nn.Parameter(0.1 * torch.randn(k_heads, self.dh, self.n_meas)) # [k, 16, 64]
 
         def _apply_1q_gate(self, psi: torch.Tensor, q: int, u00, u01, u10, u11):
                 # psi: [N, k, 2^nq] -> reshape untuk mengisolasi qubit q
                 N, k, _  = psi.shape
-                psi = psi.view(N, k, 1 << (self.n_qubits -1 -q), 2, 1 << q) # [N, k, 2^(nq-1-q), 2, 2^q]
+                psi = psi.view(N, k, 1 << (self.nq -1 -q), 2, 1 << q) # [N, k, 2^(nq-1-q), 2, 2^q]
                 p0, p1 = psi[..., 0, :], psi[..., 1, :] # [N, k, 2^(nq-1-q), 2^q]
                 # Broadcast u: [N, k, 1, 1]
                 u00, u01 = u00.unsqueeze(-1).unsqueeze(-1), u01.unsqueeze(-1).unsqueeze(-1)
                 u10, u11 = u10.unsqueeze(-1).unsqueeze(-1), u11.unsqueeze(-1).unsqueeze(-1)
                 new_p0 = u00 * p0 + u01 * p1
                 new_p1 = u10 * p0 + u11 * p1
-                return torch.stack([new_p0, new_p1], dim=3).view(N, k, 1 << self.nq)
-            
+                return torch.stack([new_p0, new_p1], dim=3).view(N, k, 1 << self.nq) # [N, k, 2^nq]
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+             # x: [B, T, D] -> flatten ke [N, k, L, nq, 2]
+             B, T, D = x.shape
+             N = B * T
+             x_in = x.reshape(N, self.k, self.L, self.nq, 2) # [N, k, L, nq, 2]
+             angles = x_in * self.enc_a.unsqueeze(0) + self.enc_b.unsqueeze(0) # [N, k, L, nq, 2]
+
+             # Inisialisasi |00000000> di CUDA (complex64)
+             psi = torch.zeros((N, self.k, 1 << self.nq), dtype=torch.complex64, device=x.device)
+             psi[..., 0] = 1.0 + 0.0j # |00000000> state
