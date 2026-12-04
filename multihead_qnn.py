@@ -117,4 +117,5 @@ class QuantumHeadBank(nn.Module):
         out = torch.einsum("nkm,kdm->nkd", phi, self.readout)
         return out.reshape(B, T, D)
 
+class MultiHeadQNNBlock(nn.module):
     
