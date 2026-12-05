@@ -135,4 +135,4 @@ class MultiHeadQNNBlock(nn.Module):
         y = x + self.alpha * g_x
 
         # Format output mengikuti ekspektasi layer Decoder Hugging Face
-        return (y.to(orig_dtype),)
+        return y.to(orig_dtype)
