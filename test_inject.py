@@ -28,3 +28,12 @@ model.model.layers[12] = qnn_block
 # Cek jumlah parameter yang dilatih
 trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 print(f"Jumlah parameter yang dilatih: {trainable_params:,} ({trainable_params / 1e6:.2f} juta)")
+
+# Tes forward pass & generate singkat
+prompt = "Quantum computing is"
+inputs = tokenizer(prompt, return_tensors="pt").to("cuda")
+
+with torch.no_grad():
+    outputs = model.generate(**inputs, max_new_tokens=20)
+
+print("Output:", tokenizer.decode(outputs[0], skip_special_tokens=True))
