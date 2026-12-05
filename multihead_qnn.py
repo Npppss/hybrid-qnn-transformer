@@ -117,7 +117,7 @@ class QuantumHeadBank(nn.Module):
         out = torch.einsum("nkm,kdm->nkd", phi, self.readout)
         return out.reshape(B, T, D)
 
-class MultiHeadQNNBlock(nn.module):
+class MultiHeadQNNBlock(nn.Module):
     def __init__(self, hidden_dim: int = 1024, n_qubits: int = 8, n_layers: int = 4):
         super().__init__()
         k_heads = hidden_dim // (2 * n_qubits * n_layers)  # 16
@@ -129,7 +129,7 @@ class MultiHeadQNNBlock(nn.module):
     def forward(self, hidden_states: torch.Tensor, *args, **kwargs):
         # Simpan tipe data asli (misal float16/bfloat16) dari LLM
         orig_dtype = hidden_states.dtype
-        x = hidden_states.float  
+        x = hidden_states.float()
 
         g_x = self.m2(self.qnn(torch.tanh(self.m1(x))))
         y = x + self.alpha * g_x
