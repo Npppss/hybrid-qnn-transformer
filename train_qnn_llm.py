@@ -136,3 +136,29 @@ def train_stage2(model, qnn_block: MultiHeadQNNBlock, train_chunks: torch.Tensor
         print(f"Epoch {epoch:02d}/{S2_EPOCHS} | Train LM Loss: {running_loss / len(train_chunks):.4f}")
 
     model.gradient_checkpointing_disable()
+
+def main():
+    print(f"Memuat {MODEL_ID} (4-bit NF4) ke {DEVICE}...")
+    bnb_config = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.bfloat16)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, token=HF_TOKEN)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_ID, quantization_config=bnb_config, device_map=DEVICE, token=HF_TOKEN
+    )
+
+    print("Menyiapkan dataset WikiText-2 (seq_len=256)...")
+    train_chunks = load_wikitext_chunks(tokenizer, "train", SEQ_LEN, MAX_TRAIN_CHUNKS)
+    val_chunks = load_wikitext_chunks(tokenizer, "validation", SEQ_LEN, MAX_VAL_CHUNKS)
+
+    # 1. Baseline PPL (Model asli utuh)
+    baseline_ppl = evaluate_ppl(model, val_chunks)
+    print(f"[1/4] Baseline Qwen3-0.6B PPL      : {baseline_ppl:.2f}")
+
+    # 2. Rekam aktivasi Layer 12 sebelum diganti
+    print(f"Merekam aktivasi asli Layer {TARGET_LAYER} ({len(train_chunks)} chunks)...")
+    x_cpu, y_cpu = record_layer_activations(model, TARGET_LAYER, train_chunks)
+
+    # 3. Identity-Skip Baseline PPL (Layer 12 dihapus)
+    orig_layer = model.model.layers[TARGET_LAYER]
+    model.model.layers[TARGET_LAYER] = IdentityBlock()
+    identity_ppl = evaluate_ppl(model, val_chunks)
+    print(f"[2/4] Identity-Skip (No L12) PPL   : {identity_ppl:.2f}")
