@@ -24,7 +24,7 @@ $$y = x + \alpha \, M_2 \left( f_{\text{QNNs}} \left( \tanh(M_1 x) \right) \righ
    - Runs $k$ independent 8-qubit, 4-layer quantum circuits in parallel using PyTorch `complex64` tensors (no CPU bottleneck from external quantum frameworks).
    - **Dense Angle Encoding (DAE) & Layerwise Upload:** Each head ingests $d_h = 2 n_q L = 64$ features via trainable affine rotations $R_y(a_i x_i + b_i)$ and $R_z(a_j x_j + b_j)$.
    - **Ansatz:** Variational $R_x(\theta)$ rotations followed by a hardware-friendly open-chain $R_{zz}(\gamma)$ nearest-neighbor entangler.
-   - **Measurement & Learned Readout:** Computes Pauli expectation values ($Z$, $ZZ$, and $I$) via precomputed eigenvalues over all $2^8 = 256$ basis states, then projects them back to $d_h = 64$ features per head using a trainable linear readout (`torch.einsum`).
+   - **Measurement & Learned Readout:** Computes 32 Pauli expectation values per head ($8\,X$, $8\,Y$, $8\,Z$, $7\,ZZ$, and $1\,I$) over all $2^8 = 256$ basis states, then projects them back to $d_h = 64$ features per head using a trainable linear readout (`torch.einsum`).
 
 ---
 
