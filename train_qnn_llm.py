@@ -97,3 +97,10 @@ def train_stage1(qnn_block: MultiHeadQNNBlock, x_cpu: torch.Tensor, y_cpu: torch
 
         if epoch == 1 or epoch % 5 == 0 or epoch == S1_EPOCHS:
             print(f"Epoch {epoch:02d}/{S1_EPOCHS} | Loss (MSE - 0.1*Cos): {epoch_loss / len(loader):.5f}")
+
+def train_stage2(model, qnn_block: MultiHeadQNNBlock, train_chunks: torch.Tensor):
+    """Stage 2: Fine-tuning end-to-end pada tugas Causal LM (hanya Layer 12 yang aktif)."""
+    print(f"\n--- Stage 2: End-to-End Causal LM Fine-Tuning ({S2_EPOCHS} epochs) ---")
+    model.config.use_cache = False
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
