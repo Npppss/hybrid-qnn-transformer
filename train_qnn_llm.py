@@ -40,3 +40,23 @@ def load_wikitext_chunks(tokenizer, split: str, seq_len: int, max_chunks: int) -
     tokens = tokenizer(text, return_tensors="pt", add_special_tokens=False)["input_ids"][0]
     n_chunks = min(len(tokens) // seq_len, max_chunks)
     return tokens[: n_chunks * seq_len].view(n_chunks, seq_len)
+
+@torch.no_grad()
+def record_layer_activations(model, layer_idx: int, train_chunks: torch.Tensor):
+    """Merekam pasangan (input, output) asli Layer 12 ke CPU (float16) agar hemat VRAM."""
+    model.eval()
+    inputs_list, outputs_list = [], []
+
+    def hook_fn(module, inputs, output):
+        x = inputs[0].detach().to("cpu", dtype=torch.float16)
+        y = (output[0] if isinstance(output, tuple) else output).detach().to("cpu", dtype=torch.float16)
+        inputs_list.append(x)
+        outputs_list.append(y)
+
+    handle = model.model.layers[layer_idx].register_forward_hook(hook_fn)
+    for i in range(len(train_chunks)):
+        batch = train_chunks[i : i + 1].to(DEVICE)
+        model(input_ids=batch)
+    handle.remove()
+
+    return torch.cat(inputs_list, dim=0), torch.cat(outputs_list, dim=0)
