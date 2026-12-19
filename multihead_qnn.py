@@ -28,7 +28,7 @@ class QuantumHeadBank(nn.Module):
     Simulator Statevector 8-qubit di PyTorch CUDA untuk k heads secara paralel.
     Setiap head menerima d_h = 2 * n_q * L = 64 fitur.
     """
-    def __init__(self, k_heads: int = 16, n_qubits: int = 8, n_layers: int = 4, m_obs: int = 64):
+    def __init__(self, k_heads: int = 16, n_qubits: int = 8, n_layers: int = 4, m_obs: int = 32):
         super().__init__()
         self.k = k_heads
         self.nq = n_qubits
@@ -52,10 +52,9 @@ class QuantumHeadBank(nn.Module):
         self.register_buffer("z_vals", z_vals)       # [256, 8]
         self.register_buffer("zz_signs", zz_signs)   # [256, 7]
 
-        # Learned Readout per head: [k, d_h, m]
-        # Untuk contoh cepat ini, kita gunakan 16 observabel dasar (8 Z + 7 ZZ + 1 I)
-        # lalu diproyeksikan (atau kamu bisa perluas ke 64 Pauli X/Y/Z penuh)
-        self.n_meas = n_qubits + (n_qubits - 1) + 1  # 16 observabel
+        # Learned Readout per head: [k, d_h, n_meas]
+        # 32 observabel per head: 8 X + 8 Y + 8 Z + 7 ZZ + 1 I
+        self.n_meas = 3 * n_qubits + (n_qubits - 1) + 1  # 32 observabel
         self.readout = nn.Parameter(0.1 * torch.randn(k_heads, self.dh, self.n_meas))
 
     def _apply_1q_gate(self, psi: torch.Tensor, q: int, u00, u01, u10, u11):
@@ -106,14 +105,28 @@ class QuantumHeadBank(nn.Module):
             phase = -0.5 * torch.matmul(self.gamma_rzz[:, l, :], self.zz_signs.T)
             psi = psi * torch.complex(torch.cos(phase), torch.sin(phase)).unsqueeze(0)
 
-        # 3. Pengukuran ekspektasi Pauli Z, ZZ, dan I (probabilitas = |psi|^2)
-        probs = (psi.real ** 2 + psi.imag ** 2)  # [N, k, 256]
+        # 3. Pengukuran ekspektasi Pauli X, Y, Z, ZZ, dan I (32 observabel)
+        # - Basis X & Y dari koherensi antar-komponen |0>_q dan |1>_q:
+        #   <X_q> = 2 * Re(<p0|p1>), <Y_q> = 2 * Im(<p0|p1>)
+        exp_x_list, exp_y_list = [], []
+        for q in range(self.nq):
+            psi_q = psi.view(N, self.k, 1 << (self.nq - 1 - q), 2, 1 << q)
+            p0, p1 = psi_q[..., 0, :], psi_q[..., 1, :]
+            overlap = (p0.conj() * p1).sum(dim=(-2, -1))  # [N, k]
+            exp_x_list.append(2.0 * overlap.real)
+            exp_y_list.append(2.0 * overlap.imag)
+        exp_x = torch.stack(exp_x_list, dim=-1)         # [N, k, 8]
+        exp_y = torch.stack(exp_y_list, dim=-1)         # [N, k, 8]
+
+        # - Basis Z, ZZ, dan I dari probabilitas |psi|^2:
+        probs = (psi.real ** 2 + psi.imag ** 2)         # [N, k, 256]
         exp_z = torch.matmul(probs, self.z_vals)        # [N, k, 8]
         exp_zz = torch.matmul(probs, self.zz_signs)     # [N, k, 7]
         exp_i = torch.ones((N, self.k, 1), device=x.device, dtype=probs.dtype)
-        phi = torch.cat([exp_z, exp_zz, exp_i], dim=-1) # [N, k, 16]
 
-        # 4. Learned Readout: [N, k, 16] x [k, 64, 16]^T -> [N, k, 64]
+        phi = torch.cat([exp_x, exp_y, exp_z, exp_zz, exp_i], dim=-1)  # [N, k, 32]
+
+        # 4. Learned Readout: [N, k, 32] x [k, 64, 32]^T -> [N, k, 64]
         out = torch.einsum("nkm,kdm->nkd", phi, self.readout)
         return out.reshape(B, T, D)
 
