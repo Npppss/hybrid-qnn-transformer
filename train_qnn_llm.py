@@ -22,6 +22,11 @@ SEQ_LEN = 256
 MAX_TRAIN_CHUNKS = 200   # ~51.200 token
 MAX_VAL_CHUNKS = 64      # ~16.384 token
 
+# Hyperparameter Stage 1 (Local Reconstruction)
+S1_EPOCHS = 15
+S1_BATCH_SIZE = 4
+S1_LR = 3e-3
+
 # Hyperparameter Stage 2 (End-to-End Fine-Tuning)
 S2_EPOCHS = 2
 S2_GRAD_ACCUM = 8
@@ -60,3 +65,35 @@ def record_layer_activations(model, layer_idx: int, train_chunks: torch.Tensor):
     handle.remove()
 
     return torch.cat(inputs_list, dim=0), torch.cat(outputs_list, dim=0)
+
+def train_stage1(qnn_block: MultiHeadQNNBlock, x_cpu: torch.Tensor, y_cpu: torch.Tensor):
+    """Stage 1: Melatih MultiHeadQNNBlock secara lokal meniru output asli Layer 12."""
+    print(f"\n--- Stage 1: Local Activation Reconstruction ({S1_EPOCHS} epochs) ---")
+    dataset = TensorDataset(x_cpu, y_cpu)
+    loader = DataLoader(dataset, batch_size=S1_BATCH_SIZE, shuffle=True)
+
+    optimizer = torch.optim.AdamW(qnn_block.parameters(), lr=S1_LR)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=S1_EPOCHS * len(loader))
+    qnn_block.train()
+
+    for epoch in range(1, S1_EPOCHS + 1):
+        epoch_loss = 0.0
+        for bx, by in loader:
+            bx, by = bx.to(DEVICE, dtype=torch.float32), by.to(DEVICE, dtype=torch.float32)
+
+            optimizer.zero_grad()
+            pred = qnn_block(bx)
+
+            mse = F.mse_loss(pred, by)
+            cos = F.cosine_similarity(pred, by, dim=-1).mean()
+            loss = mse - 0.1 * cos
+
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(qnn_block.parameters(), 1.0)
+            optimizer.step()
+            scheduler.step()
+
+            epoch_loss += loss.item()
+
+        if epoch == 1 or epoch % 5 == 0 or epoch == S1_EPOCHS:
+            print(f"Epoch {epoch:02d}/{S1_EPOCHS} | Loss (MSE - 0.1*Cos): {epoch_loss / len(loader):.5f}")
