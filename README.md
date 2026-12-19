@@ -26,6 +26,9 @@ $$y = x + \alpha \, M_2 \left( f_{\text{QNNs}} \left( \tanh(M_1 x) \right) \righ
    - **Ansatz:** Variational $R_x(\theta)$ rotations followed by a hardware-friendly open-chain $R_{zz}(\gamma)$ nearest-neighbor entangler.
    - **Measurement & Learned Readout:** Computes 32 Pauli expectation values per head ($8\,X$, $8\,Y$, $8\,Z$, $7\,ZZ$, and $1\,I$) over all $2^8 = 256$ basis states, then projects them back to $d_h = 64$ features per head using a trainable linear readout (`torch.einsum`).
 
+3. **`ClassicalMLPBlock` (Matched-Parameter Classical Control):**
+   - Classical bottleneck residual MLP (`RMSNorm` $\to$ `Linear(1024, 19)` $\to$ `SiLU` $\to$ `Linear(19, 1024)` + gated residual $\alpha$) with **39,937** trainable parameters (matching `MultiHeadQNNBlock`'s **39,873** parameters within 0.16%) trained under the exact same Stage 1 & Stage 2 schedule.
+
 ---
 
 ## Hardware & Scaling Setup (6GB VRAM)
@@ -45,7 +48,7 @@ $$y = x + \alpha \, M_2 \left( f_{\text{QNNs}} \left( \tanh(M_1 x) \right) \righ
 Ensure you have PyTorch with CUDA enabled, then install the required dependencies:
 
 ```bash
-pip install transformers accelerate bitsandbytes datasets tqdm
+pip install transformers accelerate bitsandbytes datasets python-dotenv tqdm
 ```
 
 ### 2. Run Two-Stage Training
@@ -55,20 +58,30 @@ The training pipeline freezes all base LLM weights and trains only the injected 
 
 ```bash
 python train_qnn_llm.py
+
+# Or skip re-training QNN if qnn_layer12_stage1.pt & qnn_layer12_stage2.pt already exist:
+python train_qnn_llm.py --reuse-qnn
 ```
 
 ---
 
 ## Benchmark Results (WikiText-2)
 
-*Target: Single-block replacement on Layer 12 of `Qwen/Qwen3-0.6B` (4-bit NF4).*
+*Target: Single-block replacement on Layer 12 of `Qwen/Qwen3-0.6B` (4-bit NF4), `seq_len=256`, 200 train chunks (51,200 tokens), 64 validation chunks (16,384 tokens), `SEED=42`.*
 
-| Model Variant | Validation Perplexity (Lower is better) | Notes |
-| :--- | :---: | :--- |
-| **Baseline (Unmodified)** | `TBD` | Original 4-bit Qwen3-0.6B |
-| **Identity-Skip** | `TBD` | Target layer bypassed ($y = x$) |
-| **Multi-head QNN (Stage 1)** | `TBD` | Local activation reconstruction |
-| **Multi-head QNN (Stage 2)** | `TBD` | End-to-end causal-LM fine-tuning |
+| Model Variant | Trainable Params | Validation Perplexity (Lower is better) | Notes |
+| :--- | :---: | :---: | :--- |
+| **Baseline (Unmodified)** | `0` | **`27.99`** | Original zero-shot 4-bit NF4 Qwen3-0.6B |
+| **Identity-Skip** | `0` | **`29.79`** | Target layer bypassed ($y = x$) |
+| **Classical MLP (Stage 1)** | `39,937` | **`29.12`** | Matched-param bottleneck MLP (`CosSim = 0.9715`) |
+| **Multi-head QNN (Stage 1)** | `39,873` | **`29.24`** | 16-head 8-qubit QNN local reconstruction (`CosSim = 0.9682`) |
+| **Classical MLP (Stage 2)** | `39,937` | **`23.43`** | Matched-param bottleneck MLP (end-to-end fine-tuning) |
+| **Multi-head QNN (Stage 2)** | `39,873` | **`25.78`** | 16-head 8-qubit QNN (end-to-end causal-LM fine-tuning) |
+
+### Key Findings
+- **Ablation Impact:** Bypassing Layer 12 (`Identity-Skip`) degrades perplexity from **27.99** to **29.79** (+1.80 PPL), confirming that Layer 12 contributes non-trivially to downstream predictions.
+- **Stage 1 Parity:** On local activation reconstruction, the NISQ-compatible 8-qubit `MultiHeadQNNBlock` (**29.24** PPL) tracks the unconstrained dense `ClassicalMLPBlock` (**29.12** PPL) within **0.12 PPL**, despite partitioning the 1,024-dim space into 16 independent quantum heads coupled only via $\mathcal{O}(D)$ Hadamard-diagonal mixers.
+- **Stage 2 Adaptation:** End-to-end causal-LM fine-tuning brings `MultiHeadQNNBlock` down to **25.78** PPL (recovering **4.01 PPL** over `Identity-Skip` and improving upon the zero-shot unmodified baseline on WikiText-2 using just ~0.0067% trainable parameters), while the matched-parameter dense `ClassicalMLPBlock` (**23.43** PPL) serves as a strong classical upper-bound control.
 
 ---
 
