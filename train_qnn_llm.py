@@ -33,3 +33,10 @@ class IdentityBlock(nn.Module):
     """Pengganti sementara untuk mengukur Identity-Skip Baseline PPL."""
     def forward(self, hidden_states: torch.Tensor, *args, **kwargs):
         return hidden_states
+
+def load_wikitext_chunks(tokenizer, split: str, seq_len: int, max_chunks: int) -> torch.Tensor:
+    dataset = load_dataset("wikitext", "wikitext-2-raw-v1", split=split)
+    text = "\n\n".join(t for t in dataset["text"] if t.strip())
+    tokens = tokenizer(text, return_tensors="pt", add_special_tokens=False)["input_ids"][0]
+    n_chunks = min(len(tokens) // seq_len, max_chunks)
+    return tokens[: n_chunks * seq_len].view(n_chunks, seq_len)
