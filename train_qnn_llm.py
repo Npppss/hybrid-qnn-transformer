@@ -104,3 +104,35 @@ def train_stage2(model, qnn_block: MultiHeadQNNBlock, train_chunks: torch.Tensor
     model.config.use_cache = False
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
+
+    for param in model.parameters():
+        param.requires_grad = False
+    for param in qnn_block.parameters():
+        param.requires_grad = True
+
+    optimizer = torch.optim.AdamW(qnn_block.parameters(), lr=S2_LR)
+    total_steps = math.ceil(len(train_chunks) / S2_GRAD_ACCUM) * S2_EPOCHS
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=total_steps)
+
+    model.train()
+    for epoch in range(1, S2_EPOCHS + 1):
+        perm = torch.randperm(len(train_chunks))
+        optimizer.zero_grad()
+        running_loss = 0.0
+
+        for step, idx in enumerate(perm, start=1):
+            batch = train_chunks[idx : idx + 1].to(DEVICE)
+            outputs = model(input_ids=batch, labels=batch)
+            loss = outputs.loss / S2_GRAD_ACCUM
+            loss.backward()
+            running_loss += outputs.loss.item()
+
+            if step % S2_GRAD_ACCUM == 0 or step == len(train_chunks):
+                torch.nn.utils.clip_grad_norm_(qnn_block.parameters(), 1.0)
+                optimizer.step()
+                scheduler.step()
+                optimizer.zero_grad()
+
+        print(f"Epoch {epoch:02d}/{S2_EPOCHS} | Train LM Loss: {running_loss / len(train_chunks):.4f}")
+
+    model.gradient_checkpointing_disable()
