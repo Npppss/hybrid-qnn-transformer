@@ -70,10 +70,11 @@ class QuantumHeadBank(nn.Module):
         return torch.stack([new_p0, new_p1], dim=3).view(N, k, 1 << self.nq)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, D] -> flatten ke [N, k, L, nq, 2]
-        B, T, D = x.shape
-        N = B * T
-        x_in = x.view(N, self.k, self.L, self.nq, 2)
+        # x: [..., D] (misal [B, T, D] atau [N, D]) -> flatten ke [N, k, L, nq, 2]
+        orig_shape = x.shape
+        D = orig_shape[-1]
+        N = x.numel() // D
+        x_in = x.reshape(N, self.k, self.L, self.nq, 2)
         angles = x_in * self.enc_a.unsqueeze(0) + self.enc_b.unsqueeze(0)
 
         # Inisialisasi |00000000> di CUDA (complex64)
@@ -128,16 +129,26 @@ class QuantumHeadBank(nn.Module):
 
         # 4. Learned Readout: [N, k, 32] x [k, 64, 32]^T -> [N, k, 64]
         out = torch.einsum("nkm,kdm->nkd", phi, self.readout)
-        return out.reshape(B, T, D)
+        return out.reshape(orig_shape)
 
 class MultiHeadQNNBlock(nn.Module):
-    def __init__(self, hidden_dim: int = 1024, n_qubits: int = 8, n_layers: int = 4):
+    def __init__(
+        self,
+        hidden_dim: int = 1024,
+        n_qubits: int = 8,
+        n_layers: int = 4,
+        attention_type: str = "full_attention",
+    ):
         super().__init__()
-        k_heads = hidden_dim // (2 * n_qubits * n_layers)  # 16
+        dh = 2 * n_qubits * n_layers
+        if hidden_dim % dh != 0:
+            raise ValueError(f"hidden_dim ({hidden_dim}) harus habis dibagi 2*n_qubits*n_layers ({dh}).")
+        k_heads = hidden_dim // dh  # 16
+        self.attention_type = attention_type
         self.m1 = ConstrainedMixer(hidden_dim)
         self.qnn = QuantumHeadBank(k_heads=k_heads, n_qubits=n_qubits, n_layers=n_layers)
         self.m2 = ConstrainedMixer(hidden_dim)
-        self.alpha = nn.Parameter(torch.tensor(0.5))  # untuk interpolasi antara m1 dan m2
+        self.alpha = nn.Parameter(torch.tensor(0.5))  # untuk interpolasi residual
 
     def forward(self, hidden_states: torch.Tensor, *args, **kwargs):
         # Simpan tipe data asli (misal float16/bfloat16) dari LLM
@@ -148,4 +159,53 @@ class MultiHeadQNNBlock(nn.Module):
         y = x + self.alpha * g_x
 
         # Format output mengikuti ekspektasi layer Decoder Hugging Face
+        return y.to(orig_dtype)
+
+
+class _RMSNorm(nn.Module):
+    """Fallback RMSNorm ringan untuk kompatibilitas lintas versi PyTorch."""
+    def __init__(self, dim: int, eps: float = 1e-6):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(dim))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        rms = torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps)
+        return x * rms * self.weight
+
+
+class ClassicalMLPBlock(nn.Module):
+    """
+    Classical Matched-Parameter Baseline (~39.937 parameter untuk D=1024, selisih +64 param / +0.16%
+    terhadap MultiHeadQNNBlock 39.873 parameter):
+    Pre-RMSNorm -> Bottleneck Linear(D -> r) -> SiLU -> Linear(r -> D) + gated residual alpha.
+    """
+    def __init__(
+        self,
+        hidden_dim: int = 1024,
+        bottleneck_dim: int | None = None,
+        target_params: int = 39873,
+        attention_type: str = "full_attention",
+    ):
+        super().__init__()
+        if bottleneck_dim is None:
+            # Total params = hidden_dim (RMSNorm) + 2 * hidden_dim * r (fc1, fc2) + 1 (alpha)
+            bottleneck_dim = max(1, round((target_params - hidden_dim - 1) / (2 * hidden_dim)))
+
+        self.attention_type = attention_type
+        self.bottleneck_dim = bottleneck_dim
+        norm_cls = getattr(nn, "RMSNorm", _RMSNorm)
+        self.norm = norm_cls(hidden_dim)
+        self.fc1 = nn.Linear(hidden_dim, bottleneck_dim, bias=False)
+        self.act = nn.SiLU()
+        self.fc2 = nn.Linear(bottleneck_dim, hidden_dim, bias=False)
+        self.alpha = nn.Parameter(torch.tensor(0.5))
+
+    def forward(self, hidden_states: torch.Tensor, *args, **kwargs):
+        orig_dtype = hidden_states.dtype
+        x = hidden_states.float()
+
+        g_x = self.fc2(self.act(self.fc1(self.norm(x))))
+        y = x + self.alpha * g_x
+
         return y.to(orig_dtype)
