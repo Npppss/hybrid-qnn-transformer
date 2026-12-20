@@ -2,11 +2,14 @@
 
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Paper](https://img.shields.io/badge/arXiv-2611.15250-b31b1b.svg)](https://arxiv.org/abs/2611.15250)
+[![Medium](https://img.shields.io/badge/Medium-Article-000000?logo=medium&logoColor=white)](https://medium.com/@novandrae7980/replacing-an-llm-transformer-block-with-8-qubit-quantum-circuits-on-a-6gb-laptop-gpu-30d8a83738df)
 ![Hardware](https://img.shields.io/badge/GPU-RTX%204050%206GB-76B900?logo=nvidia&logoColor=white)
 
 A lightweight PyTorch CUDA replication of **Multi-head Quantum Neural Networks (QNN)**—inspired by *"Multi-head Quantum Neural Networks: Replacing Transformer Blocks with NISQ Modules inside a 30-Billion-Parameter LLM"* ([arXiv:2611.15250](https://arxiv.org/abs/2611.15250)).
 
 This repository demonstrates how to replace standard Transformer decoder blocks inside a quantized LLM (**Qwen3-0.6B**, 4-bit NF4) with parallel, NISQ-compatible 8-qubit quantum circuits, fully vectorized in pure PyTorch CUDA to run on consumer **6GB VRAM** GPUs.
+
+> **Blog Post:** Read the full engineering story, quantum phase-erasure debugging, and benchmark analysis on Medium: [**Replacing an LLM Transformer Block with 8-Qubit Quantum Circuits on a 6GB Laptop GPU**](https://medium.com/@novandrae7980/replacing-an-llm-transformer-block-with-8-qubit-quantum-circuits-on-a-6gb-laptop-gpu-30d8a83738df).
 
 ---
 
@@ -80,7 +83,6 @@ python test_inference.py
 
 ## Benchmark Results (WikiText-2)
 
-<!-- Uncomment after saving your benchmark chart to assets/benchmark_comparison.png -->
 ![Benchmark Comparison](assets/benchmark_comparison.jpeg)
 
 *Target: Single-block replacement on Layer 12 of `Qwen/Qwen3-0.6B` (4-bit NF4), `seq_len=256`, 200 train chunks (51,200 tokens), 64 validation chunks (16,384 tokens), `SEED=42`.*
