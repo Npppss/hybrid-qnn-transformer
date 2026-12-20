@@ -63,20 +63,27 @@ python train_qnn_llm.py
 python train_qnn_llm.py --reuse-qnn
 ```
 
+### 3. Interactive Side-by-Side Inference & Speed Benchmark
+After training completes, compare text generation quality, learned residual gate $\alpha$, and throughput (`tok/s`) side-by-side across the unmodified **Baseline**, **Classical MLP**, and **Multi-head QNN**:
+
+```bash
+python test_inference.py
+```
+
 ---
 
 ## Benchmark Results (WikiText-2)
 
 *Target: Single-block replacement on Layer 12 of `Qwen/Qwen3-0.6B` (4-bit NF4), `seq_len=256`, 200 train chunks (51,200 tokens), 64 validation chunks (16,384 tokens), `SEED=42`.*
 
-| Model Variant | Trainable Params | Validation Perplexity (Lower is better) | Notes |
-| :--- | :---: | :---: | :--- |
-| **Baseline (Unmodified)** | `0` | **`27.99`** | Original zero-shot 4-bit NF4 Qwen3-0.6B |
-| **Identity-Skip** | `0` | **`29.79`** | Target layer bypassed ($y = x$) |
-| **Classical MLP (Stage 1)** | `39,937` | **`29.12`** | Matched-param bottleneck MLP (`CosSim = 0.9715`) |
-| **Multi-head QNN (Stage 1)** | `39,873` | **`29.24`** | 16-head 8-qubit QNN local reconstruction (`CosSim = 0.9682`) |
-| **Classical MLP (Stage 2)** | `39,937` | **`23.43`** | Matched-param bottleneck MLP (end-to-end fine-tuning) |
-| **Multi-head QNN (Stage 2)** | `39,873` | **`25.78`** | 16-head 8-qubit QNN (end-to-end causal-LM fine-tuning) |
+| Model Variant | Layer 12 Params | Trainable Params | Validation Perplexity $\downarrow$ | Avg Throughput | Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Baseline (Unmodified)** | `15,730,944` | `0` | **`27.99`** | `10.39 tok/s` | Original zero-shot 4-bit NF4 Qwen3-0.6B |
+| **Identity-Skip** | `0` | `0` | **`29.79`** | — | Target layer bypassed ($y = x$) |
+| **Classical MLP (Stage 1)** | `39,937` | `39,937` | **`29.12`** | — | Matched-param bottleneck MLP (`CosSim = 0.9715`) |
+| **Multi-head QNN (Stage 1)** | `39,873` | `39,873` | **`29.24`** | — | 16-head 8-qubit QNN local reconstruction (`CosSim = 0.9682`) |
+| **Classical MLP (Stage 2)** | `39,937` | `39,937` | **`23.43`** | `12.43 tok/s` | End-to-end fine-tuning ($\alpha = 0.9395$, **394$\times$** smaller L12) |
+| **Multi-head QNN (Stage 2)** | `39,873` | `39,873` | **`25.78`** | `8.66 tok/s` | End-to-end fine-tuning ($\alpha = 0.5443$, **394$\times$** smaller L12) |
 
 ### Key Findings
 - **Ablation Impact:** Bypassing Layer 12 (`Identity-Skip`) degrades perplexity from **27.99** to **29.79** (+1.80 PPL), confirming that Layer 12 contributes non-trivially to downstream predictions.
