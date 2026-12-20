@@ -1,9 +1,8 @@
-import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-from multihead_qnn import MultiHeadQNNBlock
 import os
 import torch
 from dotenv import load_dotenv
+from transformers import AutoModelForCausalLM, BitsAndBytesConfig
+from multihead_qnn import MultiHeadQNNBlock
 
 
 load_dotenv()
@@ -12,8 +11,9 @@ hf_token = os.getenv("HF_TOKEN")
 model_id = "Qwen/Qwen3-0.6B"
 
 bnb_config = BitsAndBytesConfig(
-    load_in_4bit = True,
-    bnb_4bit_compute_dtype = torch.bfloat16,
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_compute_dtype=torch.bfloat16,
 )
 
 model = AutoModelForCausalLM.from_pretrained(
@@ -30,7 +30,7 @@ qnn_block = MultiHeadQNNBlock(hidden_dim=model.config.hidden_size).to("cuda")
 model.model.layers[12] = qnn_block
 
 # Aktifkan gradient checkpointing untuk menghemat VRAM di Layer 13-27
-model.gradient_checkpointing_enable()
+model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
 optimizer = torch.optim.AdamW(qnn_block.parameters(), lr=1e-4)
 
