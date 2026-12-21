@@ -69,7 +69,7 @@ class QuantumHeadBank(nn.Module):
         new_p1 = u10 * p0 + u11 * p1
         return torch.stack([new_p0, new_p1], dim=3).view(N, k, 1 << self.nq)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, return_state: bool = False):
         # x: [..., D] (misal [B, T, D] atau [N, D]) -> flatten ke [N, k, L, nq, 2]
         orig_shape = x.shape
         D = orig_shape[-1]
@@ -128,8 +128,10 @@ class QuantumHeadBank(nn.Module):
         phi = torch.cat([exp_x, exp_y, exp_z, exp_zz, exp_i], dim=-1)  # [N, k, 32]
 
         # 4. Learned Readout: [N, k, 32] x [k, 64, 32]^T -> [N, k, 64]
-        out = torch.einsum("nkm,kdm->nkd", phi, self.readout)
-        return out.reshape(orig_shape)
+        out = torch.einsum("nkm,kdm->nkd", phi, self.readout).reshape(orig_shape)
+        if return_state:
+            return out, psi, phi
+        return out
 
 class MultiHeadQNNBlock(nn.Module):
     def __init__(
