@@ -13,6 +13,7 @@ import torch.nn as nn
 from dotenv import load_dotenv
 from multihead_qnn import MultiHeadQNNBlock
 from datasets import load_dataset
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 faulthandler.enable()
 os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
@@ -91,3 +92,27 @@ def evaluate_ppl(model, val_chunks: torch.Tensor, device: str) -> float:
 
     avg_nll = total_nll / max(n_chunks, 1)
     return math.exp(min(avg_nll, 100.0))
+
+@torch.no_grad()
+def collect_layer_inputs(model, layer_idx: int, chunks: torch.Tensor, device: str) -> torch.Tensor:
+    """Recording the actual hidden states that enter the target layer on the WikiText-2 validation data."""
+    model.eval()
+    prev_cache = model.config.use_cache
+    model.config.use_cache = False
+    inputs_list = []
+
+    def pre_hook(module, args, kwargs):
+        raw_x = args[0] if len(args) > 0 else kwargs["hidden_states"]
+        inputs_list.append(raw_x.detach().to("cpu", dtype=torch.float32))
+
+    backbone = getattr(model, "model", model)
+    handle = backbone.layers[layer_idx].register_forward_pre_hook(pre_hook, with_kwargs=True)
+    try:
+        for i in range(len(chunks)):
+            batch = chunks[i : i + 1].to(device)
+            backbone(input_ids=batch)
+    finally:
+        handle.remove()
+        model.config.use_cache = prev_cache
+
+    return torch.cat(inputs_list, dim=0)  # [N_chunks, seq_len, D]
