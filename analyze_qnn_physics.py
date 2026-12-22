@@ -68,3 +68,26 @@ def load_wikitext_val_chunks(tokenizer, seq_len: int = SEQ_LEN, max_chunks: int 
     del datasets, text, tokens
     gc.collect()
     return chunks
+
+@torch.no_grad()
+def evaluate_ppl(model, val_chunks: torch.Tensor, device: str) -> float:
+    was_training = model.training
+    prev_cache = model.config.use_cache
+    model.eval()
+    model.config.use_cache = False
+
+    total_nll = 0.0
+    n_chunks = len(val_chunks)
+
+    try:
+        for chunk in val_chunks:
+            batch = val_chunks[i : i + 1].to(device)
+            outputs = model(input_ids=batch, labels=batch)
+            total_nll += outputs.loss.float().item()
+    finally:
+        model.config.use_cache = prev_cache
+        if was_training:
+            model.train()
+
+    avg_nll = total_nll / max(n_chunks, 1)
+    return math.exp(min(avg_nll, 100.0))
