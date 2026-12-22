@@ -58,3 +58,13 @@ def load_qnn_checkpoint(ckpt_path: str, device: str, hidden_dim: int = 1024, att
     block.load_state_dict(state)
     block.eval()
     return block
+
+def load_wikitext_val_chunks(tokenizer, seq_len: int = SEQ_LEN, max_chunks: int = MAX_VAL_CHUNKS) -> torch.Tensor:
+    dataset = load_dataset("wikitext", "wikitext-2-raw-v1", split="validation")
+    text = "\n\n".join(t for t in dataset["text"] if t.strip())
+    tokens = tokenizer(text, return_tensors="pt", add_special_tokens=False, verbose=False)["input_ids"][0]
+    n_chunks = min(len(tokens) // seq_len, max_chunks)
+    chunks = tokens[: n_chunks * seq_len].reshape(n_chunks, seq_len).clone()
+    del datasets, text, tokens
+    gc.collect()
+    return chunks
