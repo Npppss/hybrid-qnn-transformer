@@ -12,6 +12,7 @@ import torch
 import torch.nn as nn
 from dotenv import load_dotenv
 from multihead_qnn import MultiHeadQNNBlock
+from datasets import load_dataset
 
 faulthandler.enable()
 os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
@@ -23,6 +24,7 @@ HF_TOKEN = _raw_token if _raw_token else None
 SEED = 42
 MODEL_ID = "Qwen/Qwen3-0.6B"
 TARGET_LAYER = 12
+SEQ_LEN = 256
 MAX_VAL_CHUNKS = 64
 PROBE_CHUNKS = 16
 
@@ -38,3 +40,21 @@ OBS_GROUPS = [
     ("Pauli ZZ (7)", slice(24, 31), "#D97706"),
     ("Identity I (1)", slice(31, 32), "#64748B"),
 ]
+
+class IndentityBlock(nn.Module):
+    def __init__(self, attention_type: str = "full_attention"):
+        super().__init__()
+        self.attention_type = attention_type
+
+    def forward(self, hidden_states: torch.Tensor, *args, **kwargs):
+        return hidden_states
+
+
+def load_qnn_checkpoint(ckpt_path: str, device: str, hidden_dim: int = 1024, attention_type: str = "full_attention"):
+    if not os.path.exists(ckpt_path):
+        raise FileNotFoundError(f"Checkpoint '{ckpt_path}' tidak ditemukan.")
+    block = MultiHeadQNNBlock(hidden_dim=hidden_dim, attention_type=attention_type).to(device)
+    state = torch.load(ckpt_path, map_location=device, weights_only=True)
+    block.load_state_dict(state)
+    block.eval()
+    return block
