@@ -116,3 +116,43 @@ def collect_layer_inputs(model, layer_idx: int, chunks: torch.Tensor, device: st
         model.config.use_cache = prev_cache
 
     return torch.cat(inputs_list, dim=0)  # [N_chunks, seq_len, D]
+
+@torch.no_grad()
+def analyze_static_weights(block: MultiHeadQNNBlock) -> dict:
+    """Analyzing the distribution of quantum parameters and readout weights for each family of Pauli observables."""
+    readout = block.qnn.readout.detach().float().cpu()      # [16, 64, 32]
+    gamma_rzz = block.qnn.gamma_rzz.detach().float().cpu()  # [16, 4, 7]
+    theta_rx = block.qnn.theta_rx.detach().float().cpu()    # [16, 4, 8]
+
+    total_energy = readout.pow(2).sum().item()
+    non_id_energy = readout[:, :, :31].pow(2).sum().item()
+
+    group_stats = {}
+    for name, sl, _ in OBS_GROUPS:
+        w_sub = readout[:, :, sl]
+        e_share_all = (w_sub.pow(2).sum().item() / max(total_energy, 1e-12)) * 100.0
+        e_share_non_id = (
+            (w_sub.pow(2).sum().item() / max(non_id_energy, 1e-12)) * 100.0
+            if sl.start < 31
+            else 0.0
+        )
+        mean_col_l2 = w_sub.norm(dim=1).mean().item()
+        group_stats[name] = {
+            "energy_pct_all": e_share_all,
+            "energy_pct_state_dep": e_share_non_id,
+            "mean_col_l2": mean_col_l2,
+        }
+
+    # Heatmap L2 norm per (head, observable): [16, 32]
+    head_obs_l2 = readout.norm(dim=1).numpy()
+    rzz_layer_abs_mean = gamma_rzz.abs().mean(dim=(0, 2)).tolist()
+    rx_layer_abs_mean = theta_rx.abs().mean(dim=(0, 2)).tolist()
+
+    return {
+        "alpha": block.alpha.item(),
+        "group_stats": group_stats,
+        "head_obs_l2": head_obs_l2,
+        "rzz_layer_abs_mean": rzz_layer_abs_mean,
+        "rx_layer_abs_mean": rx_layer_abs_mean,
+    }
+
