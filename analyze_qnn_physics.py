@@ -199,3 +199,22 @@ def compute_quantum_tomography(block: MultiHeadQNNBlock, hidden_inputs: torch.Te
         bloch_sq = (exp_x.pow(2) + exp_y.pow(2) + exp_z.pow(2)).mean(dim=-1)  # [N, k]
         qmw = (1.0 - bloch_sq).clamp(0.0, 1.0)
         qmw_sum += qmw.sum(dim=0).cpu()
+
+        # 3. Contribution of the dynamic signal vector for each observable group: [N, k, 64]
+        for name, sl, _ in OBS_GROUPS:
+            contrib = torch.einsum("nkm,kdm->nkd", phi[:, :, sl], readout[:, :, sl])
+            dyn_group_l2_sum[name] += contrib.norm(dim=-1).mean(dim=-1).sum().item()
+
+    svn_per_head = (svn_sum / max(total_tokens, 1)).tolist()
+    qmw_per_head = (qmw_sum / max(total_tokens, 1)).tolist()
+    dyn_group_l2 = {name: val / max(total_tokens, 1) for name, val in dyn_group_l2_sum.items()}
+
+    return {
+        "svn_per_head": svn_per_head,
+        "svn_mean": float(np.mean(svn_per_head)),
+        "svn_max_head": int(np.argmax(svn_per_head)),
+        "qmw_per_head": qmw_per_head,
+        "qmw_mean": float(np.mean(qmw_per_head)),
+        "dyn_group_l2": dyn_group_l2,
+        "n_tokens_probed": total_tokens,
+    }
