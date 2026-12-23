@@ -191,3 +191,11 @@ def compute_quantum_tomography(block: MultiHeadQNNBlock, hidden_inputs: torch.Te
         probs_schmidt = probs_schmidt / probs_schmidt.sum(dim=-1, keepdim=True).clamp_min(1e-15)
         svn = -(probs_schmidt * torch.log2(probs_schmidt.clamp_min(1e-15))).sum(dim=-1)  # [N, k]
         svn_sum += svn.sum(dim=0).cpu()
+
+        # 2. Meyer-Wallach Global Entanglement Q_MW = 1 - (1/nq) * sum_q (<X_q>^2 + <Y_q>^2 + <Z_q>^2)
+        exp_x = phi[:, :, 0:8].double()
+        exp_y = phi[:, :, 8:16].double()
+        exp_z = phi[:, :, 16:24].double()
+        bloch_sq = (exp_x.pow(2) + exp_y.pow(2) + exp_z.pow(2)).mean(dim=-1)  # [N, k]
+        qmw = (1.0 - bloch_sq).clamp(0.0, 1.0)
+        qmw_sum += qmw.sum(dim=0).cpu()
