@@ -218,3 +218,57 @@ def compute_quantum_tomography(block: MultiHeadQNNBlock, hidden_inputs: torch.Te
         "dyn_group_l2": dyn_group_l2,
         "n_tokens_probed": total_tokens,
     }
+
+def make_ablated_qnn(base_block: MultiHeadQNNBlock, mode: str) -> MultiHeadQNNBlock:
+    "Create a copy of MultiHeadQNNBlock with a specific physics-based intervention (zero-shot knockout)."
+    blk = copy.deepcopy(base_block)
+    blk.eval()
+    with torch.no_grad():
+        if mode == "full":
+            pass
+        elif mode == "no_entanglement_all":
+            blk.qnn.gamma_rzz.zero_()
+        elif mode == "no_last_layer_rzz":
+            blk.qnn.gamma_rzz[:, -1, :].zero_()
+        elif mode == "no_pauli_xy":
+            blk.qnn.readout[:, :, 0:16].zero_()
+        elif mode == "no_pauli_z_zz":
+            blk.qnn.readout[:, :, 16:31].zero_()
+        else:
+            raise ValueError(f"Ablation mode unknown: {mode}")
+    return blk
+
+def render_diagnostics_figure(
+    out_path: str,
+    s1_weights: dict | None,
+    s2_weights: dict,
+    s1_tomo: dict | None,
+    s2_tomo: dict,
+    ablations: list[dict] | None,
+    input_source_label: str,
+):
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    plt.rcParams.update({
+        "font.sans-serif": "DejaVu Sans",
+        "axes.edgecolor": "#CBD5E1",
+        "axes.linewidth": 0.9,
+    })
+    
+    fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=200)
+    fig.patch.set_facecolor("#F8FAFC")
+    fig.suptitle(
+        "Quantum Physics & Observable Diagnostics Inside Qwen3-0.6B (Layer 12 Multi-Head QNN)",
+        fontsize=15.5,
+        fontweight="bold",
+        color="#0F172A",
+        y=0.975,
+    )
+    
+    fig.text(
+        0.5,
+        0.943,
+        f"16 Heads × 8 Qubits × 4 Layers | 32 Pauli Observables (8X, 8Y, 8Z, 7ZZ, 1I) | Probe: {input_source_label}",
+        ha="center",
+        fontsize=10.5,
+        color="#475569",
+    )  
