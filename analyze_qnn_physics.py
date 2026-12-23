@@ -11,6 +11,9 @@ faulthandler.enable()
 os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
+from datasets import load_dataset
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -78,7 +81,6 @@ def load_wikitext_val_chunks(
     max_chunks: int = MAX_VAL_CHUNKS,
 ) -> torch.Tensor:
     # Lazy-import datasets (pyarrow) after 4-bit CUDA model loading to avoid Windows DLL / commit collisions
-    from datasets import load_dataset
 
     dataset = load_dataset("wikitext", "wikitext-2-raw-v1", split="validation")
     text = "\n\n".join(t for t in dataset["text"] if t.strip())
@@ -531,7 +533,6 @@ def main():
             raise RuntimeError(
                 "Full LLM ablation mode requires PyTorch CUDA to load 4-bit NF4 Qwen3-0.6B (use --weights-only on CPU)."
             )
-        from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
         print(f"Loading {MODEL_ID} (4-bit NF4) onto {device}...", flush=True)
         bnb_config = BitsAndBytesConfig(

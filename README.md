@@ -54,7 +54,7 @@ $$y = x + \alpha \, M_2 \left( f_{\text{QNNs}} \left( \tanh(M_1 x) \right) \righ
 Ensure you have PyTorch with CUDA enabled, then install the required dependencies:
 
 ```bash
-pip install transformers accelerate bitsandbytes datasets python-dotenv tqdm
+pip install transformers accelerate bitsandbytes datasets python-dotenv matplotlib tqdm
 ```
 
 *(Optional)* Create a `.env` file in the project root with `HF_TOKEN=your_token_here` to avoid Hugging Face Hub unauthenticated rate-limit warnings.
@@ -79,6 +79,16 @@ After training completes, compare text generation quality, learned residual gate
 python test_inference.py
 ```
 
+### 4. Quantum Physics & Causal Knockout Diagnostics
+Dissect the trained Stage 1 & Stage 2 quantum checkpoints via zero-shot WikiText-2 PPL knockouts, half-chain von Neumann entanglement entropy ($S_{\text{vN}}$), Meyer-Wallach global entanglement ($Q_{\text{MW}}$), and 32-observable Pauli readout decomposition:
+
+```bash
+python analyze_qnn_physics.py
+
+# Or run lightweight statevector & weight tomography without loading the 4-bit LLM:
+python analyze_qnn_physics.py --weights-only
+```
+
 ---
 
 ## Benchmark Results (WikiText-2)
@@ -101,6 +111,27 @@ python test_inference.py
 - **Stage 1 Parity:** On local activation reconstruction, the NISQ-compatible 8-qubit `MultiHeadQNNBlock` (**29.24** PPL) tracks the unconstrained dense `ClassicalMLPBlock` (**29.12** PPL) within **0.12 PPL**, despite partitioning the 1,024-dim space into 16 independent quantum heads coupled only via $\mathcal{O}(D)$ Hadamard-diagonal mixers.
 - **Stage 2 Adaptation:** End-to-end causal-LM fine-tuning brings `MultiHeadQNNBlock` down to **25.78** PPL (recovering **4.01 PPL** over `Identity-Skip` and improving upon the zero-shot unmodified baseline on WikiText-2 using just ~0.0067% trainable parameters), while the matched-parameter dense `ClassicalMLPBlock` (**23.43** PPL) remains a stronger classical control at this parameter budget.
 - **Compute & Memory Trade-off:** Pure PyTorch CUDA statevector simulation fits comfortably on a 6GB GPU (**~2.51 GB** peak reserved VRAM during backward pass at `seq_len=256` with gradient checkpointing), but sequential 4-layer circuit execution introduces an inference latency overhead of ~30% compared to the classical bottleneck (`8.66` vs `12.43 tok/s`).
+
+---
+
+## Quantum Physics & Ablation Diagnostics
+
+![Quantum Physics Diagnostics](assets/qnn_physics_diagnostics.png)
+
+*Causal zero-shot knockout ablations on WikiText-2 validation perplexity (16,384 tokens) and quantum statevector tomography across 4,096 real Layer 12 `Qwen3-0.6B` activations (`analyze_qnn_physics.py`).*
+
+| Zero-Shot Causal Intervention | Validation Perplexity ↓ | $\Delta$ vs. Full QNN | Physical Interpretation |
+| :--- | :---: | :---: | :--- |
+| **Full QNN (Stage 2)** | **`25.78`** | `0.00` | Intact 4-layer, 16-head, 8-qubit circuit (32 Pauli observables) |
+| **No Final $R_{zz}$ (Layer 4 $\gamma = 0$)** | `25.81` | `+0.02` | Removes final-layer nearest-neighbor phase entangler |
+| **No Entanglement (All $\gamma_{R_{zz}} = 0$)** | `25.81` | `+0.03` | Collapses all 8 qubits into separable single-qubit product states |
+| **Mask Pauli $Z$ & $ZZ$ Readout** | `26.52` | `+0.73` | Mutes computational-basis populations & 2-qubit $ZZ$ correlators |
+| **Mask Pauli $X$ & $Y$ Readout** | **`27.64`** | **`+1.86`** | Mutes off-diagonal quantum phase coherence (loses **46.4%** of QNN gain) |
+| **Identity-Skip (Bypass Layer 12)** | `29.79` | `+4.00` | Complete Layer 12 removal ceiling ($y = x$) |
+
+### Physics Takeaways
+- **Off-Diagonal Phase Coherence Dominates (`+1.86` PPL knockout):** Zeroing out the **Pauli $X$ & $Y$** readout columns degrades perplexity **2.54× more severely** than zeroing out **Pauli $Z$ & $ZZ$** (`+1.86` vs. `+0.73` PPL). On real Layer 12 tokens, $X + Y$ coherence drives **58.3%** of the state-dependent dynamic readout signal (`51.1%` of readout weight energy).
+- **Ultra-Low Entanglement / 3D Bloch Fourier Regime:** Across 4,096 real LLM activations, the trained Stage 2 circuit operates at a mean half-chain von Neumann entropy of **$S_{\text{vN}} = 0.045$ / $4.0$ bits** (peaking at Head `H13` with $0.103$ bits; mean Meyer-Wallach $Q_{\text{MW}} = 0.041$). Completely disabling multi-qubit $R_{zz}$ entanglement shifts perplexity by only **`+0.03` PPL**—showing that once paired with global $\mathcal{O}(D)$ Sylvester-Hadamard mixers ($M_1, M_2$), the 4-layer data-reuploading ansatz primarily acts as a **per-qubit 3D Bloch-sphere quantum Fourier approximator** rather than relying on deep multi-qubit entanglement (an advantageous regime for noisy 2-qubit gates on real NISQ hardware).
 
 ---
 
