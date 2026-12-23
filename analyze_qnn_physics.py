@@ -156,3 +156,38 @@ def analyze_static_weights(block: MultiHeadQNNBlock) -> dict:
         "rx_layer_abs_mean": rx_layer_abs_mean,
     }
 
+@torch.no_grad()
+def compute_quantum_tomography(block: MultiHeadQNNBlock, hidden_inputs: torch.Tensor, device: str, batch_chunks: int = 4) -> dict:
+    """
+    Calculating quantum physics metrics for the statevector |psi> given activation inputs:
+    1. Half-chain bipartite von Neumann entanglement entropy S_vN (q0..q3 | q4..q7), in units of bits [0, 4].
+    2. Meyer-Wallach global multipartite entanglement Q_MW [0, 1], derived from the purity of the 1-qubit Bloch vector.
+    3. Contribution of the dynamic signal || W_group * <P_group>(x) ||_2 to the output per head.
+    """
+    block.eval()
+    k_heads = block.qnn.k
+    nq = block.qnn.nq
+    half_dim = 1 << (nq // 2)  # 16 for 8 qubit
+
+    svn_sum = torch.zeros(k_heads, dtype=torch.float64)
+    qmw_sum = torch.zeros(k_heads, dtype=torch.float64)
+    dyn_group_l2_sum = {name: 0.0 for name, _, _ in OBS_GROUPS}
+    total_tokens = 0
+
+    readout = block.qnn.readout.detach().to(device)  # [k, 64, 32]
+
+    for start in range(0, len(hidden_inputs), batch_chunks):
+        bx = hidden_inputs[start : start + batch_chunks].to(device, dtype=torch.float32)
+        mixed = torch.tanh(block.m1(bx))
+        _, psi, phi = block.qnn(mixed, return_state=True)
+        # psi: [N, k, 256] complex64, phi: [N, k, 32] float32
+        n_tok = psi.shape[0]
+        total_tokens += n_tok
+
+        # 1. Half-chain von Neumann Entropy: potong (q0..q3) vs (q4..q7) -> matriks 16 x 16
+        psi_bip = psi.reshape(n_tok, k_heads, half_dim, half_dim)
+        svals = torch.linalg.svdvals(psi_bip).double()  # [N, k, 16]
+        probs_schmidt = svals.pow(2)
+        probs_schmidt = probs_schmidt / probs_schmidt.sum(dim=-1, keepdim=True).clamp_min(1e-15)
+        svn = -(probs_schmidt * torch.log2(probs_schmidt.clamp_min(1e-15))).sum(dim=-1)  # [N, k]
+        svn_sum += svn.sum(dim=0).cpu()
