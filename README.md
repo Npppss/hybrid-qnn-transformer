@@ -2,14 +2,17 @@
 
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Paper](https://img.shields.io/badge/arXiv-2611.15250-b31b1b.svg)](https://arxiv.org/abs/2611.15250)
-[![Medium](https://img.shields.io/badge/Medium-Article-000000?logo=medium&logoColor=white)](https://medium.com/@novandrae7980/replacing-an-llm-transformer-block-with-8-qubit-quantum-circuits-on-a-6gb-laptop-gpu-30d8a83738df)
+[![Medium Part 1](https://img.shields.io/badge/Medium-Part%201%3A%20Architecture-000000?logo=medium&logoColor=white)](https://medium.com/@novandrae7980/replacing-an-llm-transformer-block-with-8-qubit-quantum-circuits-on-a-6gb-laptop-gpu-30d8a83738df)
+[![Medium Part 2](https://img.shields.io/badge/Medium-Part%202%3A%20Quantum%20Physics-000000?logo=medium&logoColor=white)](https://medium.com/@novandrae7980/does-an-llm-actually-use-quantum-entanglement-opening-the-black-box-of-a-hybrid-qnn-transformer-dd74fdcdea63)
 ![Hardware](https://img.shields.io/badge/GPU-RTX%204050%206GB-76B900?logo=nvidia&logoColor=white)
 
 A lightweight PyTorch CUDA replication of **Multi-head Quantum Neural Networks (QNN)**—inspired by *"Multi-head Quantum Neural Networks: Replacing Transformer Blocks with NISQ Modules inside a 30-Billion-Parameter LLM"* ([arXiv:2611.15250](https://arxiv.org/abs/2611.15250)).
 
 This repository demonstrates how to replace standard Transformer decoder blocks inside a quantized LLM (**Qwen3-0.6B**, 4-bit NF4) with parallel, NISQ-compatible 8-qubit quantum circuits, fully vectorized in pure PyTorch CUDA to run on consumer **6GB VRAM** GPUs.
 
-> **Blog Post:** Read the full engineering story, quantum phase-erasure debugging, and benchmark analysis on Medium: [**Replacing an LLM Transformer Block with 8-Qubit Quantum Circuits on a 6GB Laptop GPU**](https://medium.com/@novandrae7980/replacing-an-llm-transformer-block-with-8-qubit-quantum-circuits-on-a-6gb-laptop-gpu-30d8a83738df).
+> **Medium Technical Series:**
+> - **Part 1 (Architecture, Debugging & Benchmark):** [**Replacing an LLM Transformer Block with 8-Qubit Quantum Circuits on a 6GB Laptop GPU**](https://medium.com/@novandrae7980/replacing-an-llm-transformer-block-with-8-qubit-quantum-circuits-on-a-6gb-laptop-gpu-30d8a83738df)
+> - **Part 2 (Causal Knockouts & Entanglement Tomography):** [**Does an LLM Actually Use Quantum Entanglement? Opening the Black Box of a Hybrid QNN-Transformer**](https://medium.com/@novandrae7980/does-an-llm-actually-use-quantum-entanglement-opening-the-black-box-of-a-hybrid-qnn-transformer-dd74fdcdea63)
 
 ---
 
@@ -118,7 +121,7 @@ python analyze_qnn_physics.py --weights-only
 
 ![Quantum Physics Diagnostics](assets/qnn_physics_diagnostics.png)
 
-*Causal zero-shot knockout ablations on WikiText-2 validation perplexity (16,384 tokens) and quantum statevector tomography across 4,096 real Layer 12 `Qwen3-0.6B` activations (`analyze_qnn_physics.py`).*
+*Causal zero-shot knockout ablations on WikiText-2 validation perplexity (16,384 tokens) and quantum statevector tomography across 4,096 real Layer 12 `Qwen3-0.6B` activations (`analyze_qnn_physics.py`). Full deep dive in [Medium Part 2](https://medium.com/@novandrae7980/does-an-llm-actually-use-quantum-entanglement-opening-the-black-box-of-a-hybrid-qnn-transformer-dd74fdcdea63).*
 
 | Zero-Shot Causal Intervention | Validation Perplexity ↓ | $\Delta$ vs. Full QNN | Physical Interpretation |
 | :--- | :---: | :---: | :--- |
